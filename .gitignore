@@ -1,0 +1,14 @@
+# Zephyr west workspace state + downloaded dependencies (managed by west)
+/.west/
+/deps/
+
+# Build output
+/build/
+
+# Python venv for west/esptool
+/.venv-west/
+/.venv/
+
+# Editor / OS
+*.swp
+.DS_Store

@@ -1,0 +1,63 @@
+/*
+ * Elecrow CrowPanel ESP32 2.13" e-paper board — input + LED overlay.
+ *
+ * Per the Elecrow wiki, the on-board controls are a rotary DIAL switch with
+ * three discrete momentary positions (Up / Down / Center-CONF) plus two
+ * buttons (MENU, EXIT). They are NOT a quadrature encoder — each contact is an
+ * independent active-low switch to its own GPIO, so all of them are gpio-keys.
+ *
+ *   MENU = IO2   EXIT/back = IO1   dial Up = IO6   dial Down = IO4
+ *   dial Center/CONF/OK = IO5      Power LED = IO19 (active-high)
+ *
+ * All inputs are active-low with an internal pull-up (pressed reads 0).
+ */
+
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+
+/ {
+	aliases {
+		led0 = &led_pwr;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+		led_pwr: led_pwr {
+			gpios = <&gpio0 19 GPIO_ACTIVE_HIGH>;
+			label = "PWR LED";
+		};
+	};
+
+	buttons: gpio_keys {
+		compatible = "gpio-keys";
+
+		menu_key: menu_key {
+			gpios = <&gpio0 2 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+			zephyr,code = <INPUT_KEY_MENU>;
+			label = "MENU";
+		};
+
+		exit_key: exit_key {
+			gpios = <&gpio0 1 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+			zephyr,code = <INPUT_KEY_BACK>;
+			label = "EXIT";
+		};
+
+		dial_up: dial_up {
+			gpios = <&gpio0 6 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+			zephyr,code = <INPUT_KEY_UP>;
+			label = "DIAL_UP";
+		};
+
+		dial_down: dial_down {
+			gpios = <&gpio0 4 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+			zephyr,code = <INPUT_KEY_DOWN>;
+			label = "DIAL_DOWN";
+		};
+
+		dial_conf: dial_conf {
+			gpios = <&gpio0 5 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+			zephyr,code = <INPUT_KEY_ENTER>;
+			label = "DIAL_CONF";
+		};
+	};
+};
