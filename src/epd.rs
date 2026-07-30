@@ -55,28 +55,34 @@ const LUT_R24_GC: [u8; 56] = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 ];
 
-// DU (direct-update / fast-refresh) waveform LUTs, 56 bytes each. Single-phase
-// (`0x14,0x01` vs GC's `0x14,0x14`), so ~1 frame instead of ~20 -> much faster
-// and no full black-white-black flash. Trade-off: ghosting builds up, so we
-// still do a periodic full GC refresh to clean it. From the vendor firmware.
+// DU (differential) waveform LUTs, 56 bytes each. Single-phase drive on the
+// *changing* transitions R22 (B->W)/R23 (W->B) + VCOM R20; ZERO drive on the
+// *unchanged* R21 (W->W)/R24 (K->K) (byte1=0x00) so untouched pixels never move
+// — that (with the OLD/NEW differential) is what makes display_clean flash-free.
+// A single pass ghosts on this panel regardless of drive strength (even full GC
+// drive per pass ghosted at 1 pass and was 3x slower), so we run 2 passes. The
+// drive phase (byte2) is the tuning knob: shortened to 4 frames (vs the vendor's
+// 0x14=20) so two passes stay fast (~127 FPM) while still fully driving pixels.
+// Below ~4 frames/pass it ghosts (3 frames = slight, 2 frames = broken — the
+// per-pass drive has a hard floor that more passes can't compensate for).
 const LUT_R20_DU: [u8; 56] = [
-    0x01, 0x00, 0x14, 0x01, 0x01, 0x00, 0x00, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0x01, 0x00, 0x04, 0x01, 0x01, 0x00, 0x00, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 ];
 const LUT_R21_DU: [u8; 56] = [
-    0x01, 0x00, 0x14, 0x01, 0x01, 0x00, 0x00, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0x01, 0x00, 0x04, 0x01, 0x01, 0x00, 0x00, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 ];
 const LUT_R22_DU: [u8; 56] = [
-    0x01, 0x80, 0x14, 0x01, 0x01, 0x00, 0x00, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0x01, 0x80, 0x04, 0x01, 0x01, 0x00, 0x00, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 ];
 const LUT_R23_DU: [u8; 56] = [
-    0x01, 0x40, 0x14, 0x01, 0x01, 0x00, 0x00, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0x01, 0x40, 0x04, 0x01, 0x01, 0x00, 0x00, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 ];
 const LUT_R24_DU: [u8; 56] = [
-    0x01, 0x00, 0x14, 0x01, 0x01, 0x00, 0x00, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0x01, 0x00, 0x04, 0x01, 0x01, 0x00, 0x00, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 ];
 
