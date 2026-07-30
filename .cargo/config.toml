@@ -1,0 +1,15 @@
+[build]
+target = "xtensa-esp32s3-espidf"
+
+[target.xtensa-esp32s3-espidf]
+linker = "ldproxy"
+runner = "espflash flash --monitor"
+rustflags = ["--cfg", "espidf_time64"]
+
+[unstable]
+build-std = ["std", "panic_abort"]
+
+[env]
+MCU = "esp32s3"
+# Build against ESP-IDF v5.1 (matches the installed ~/.espressif tools).
+ESP_IDF_VERSION = "release/v5.1"

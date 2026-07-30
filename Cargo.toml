@@ -1,0 +1,36 @@
+[package]
+name = "esp-rs-app"
+version = "0.1.0"
+authors = ["Akos Vandra-Meyer <axos88@gmail.com>"]
+edition = "2021"
+resolver = "2"
+rust-version = "1.77"
+
+[[bin]]
+name = "esp-rs-app"
+harness = false # do not use the built in cargo test harness -> resolve rust-analyzer errors
+
+[profile.release]
+opt-level = "s"
+
+[profile.dev]
+debug = true    # Symbols are nice and they don't increase the size on Flash
+opt-level = "z"
+
+[features]
+default = []
+
+[dependencies]
+log = "0.4"
+esp-idf-svc = "0.51"
+anyhow = "1"
+
+[build-dependencies]
+embuild = "0.33"
+
+# Pull LVGL from the ESP-IDF component registry and generate Rust bindings
+# (available as `esp_idf_svc::sys::lvgl`).
+[[package.metadata.esp-idf-sys.extra_components]]
+remote_component = { name = "lvgl/lvgl", version = "9.5.0" }
+bindings_header = "lvgl_bindings.h"
+bindings_module = "lvgl"

@@ -1,14 +1,13 @@
-# Zephyr west workspace state + downloaded dependencies (managed by west)
-/.west/
-/deps/
+# Rust / esp-idf build output
+/target
+/.embuild
 
-# Build output
-/build/
+# esp-idf generated sdkconfig (sdkconfig.defaults IS committed)
+/sdkconfig
+/sdkconfig.old
 
-# Python venv for west/esptool
-/.venv-west/
-/.venv/
+# editor lock files
+.~lock.*
 
-# Editor / OS
-*.swp
-.DS_Store
+# Vendor (Elecrow) reference firmware + binaries
+/vendor-firmware/
