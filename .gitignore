@@ -11,3 +11,6 @@
 
 # Vendor (Elecrow) reference firmware + binaries
 /vendor-firmware/
+
+# Wi-Fi credentials (copy src/secrets.rs.example -> src/secrets.rs)
+/src/secrets.rs
