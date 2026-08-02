@@ -1,13 +1,12 @@
 //! Self-contained LVGL 9 UI for the JD79661 e-paper panel:
 //!   - [`display`] — the panel <-> LVGL bridge (registration, I1 flush),
-//!   - [`render`] — the render (consumer) thread that pumps LVGL,
-//!   - [`view`] — the [`View`] handles and value setters,
+//!   - [`view`] — the [`View`] widgets and their model->screen update,
 //!   - [`build`] — builds the widget tree, returning the [`View`],
+//!   - [`render`] — the draw loop (consumer) that pumps LVGL,
 //!   - [`input`] — interrupt-driven buttons ([`button`], [`ButtonId`]).
 //!
-//! `main` wires up hardware, then spawns the render (consumer) thread via
-//! [`spawn_render`] (which brings the panel up on that thread) and runs the
-//! producer loop itself.
+//! [`init`] spawns the UI (consumer) thread, which brings the panel up on itself
+//! and draws the shared [`Model`]; the caller runs the producer loop.
 
 mod build;
 mod display;
@@ -21,7 +20,9 @@ use crate::config::{EPD_H, EPD_STRIDE, EPD_W};
 use crate::epd::Epd;
 use crate::model::Model;
 use core::ptr;
-use esp_idf_svc::sys::lvgl::{lv_display_set_theme, lv_font_montserrat_14, lv_init, lv_theme_mono_init};
+use esp_idf_svc::sys::lvgl::{
+    lv_display_set_theme, lv_font_montserrat_14, lv_init, lv_theme_mono_init,
+};
 use log::{info, warn};
 use std::sync::Arc;
 
@@ -29,11 +30,11 @@ use std::sync::Arc;
 /// ([`init`]) and dereferenced by the flush in [`display`].
 pub(crate) type Panel = Epd<'static, EPD_W, EPD_H, EPD_STRIDE>;
 
-pub use input::{button, ButtonId};
+pub use input::{ButtonId, button};
 pub use view::View;
 
-/// Top-left position of the composited logo overlay. Shared by the flush (which
-/// draws it) and the view (which lays widgets out around it), so they agree.
+/// Top-left position of the logo image, so the view can lay the sidebar text out
+/// beneath it.
 pub(crate) const LOGO_X: i32 = 4;
 pub(crate) const LOGO_Y: i32 = 0;
 
@@ -47,10 +48,9 @@ pub(crate) const LOGO_Y: i32 = 0;
 /// the whole program, and leaking makes that lifetime real (a genuine `'static`
 /// borrow moved into the thread) rather than a promise about a stack frame.
 ///
-/// The stack bring-up is sequential rather than overlapping `finish_init` with
-/// `build::build` on a scoped thread: that parallelism tripped an intermittent
-/// fault in esp-idf `std`'s scoped-thread join, and bought little — the ~300 ms
-/// discharge already overlaps the earlier boot setup via the `begin_reset` timer.
+/// The bring-up runs sequentially on the UI thread — the ~300 ms discharge already
+/// overlaps the earlier boot setup via the `begin_reset` timer, so there's little
+/// to gain from parallelizing it.
 pub fn init(panel: Panel, model: Arc<Model>) {
     let panel: &'static mut Panel = Box::leak(Box::new(panel));
     // Kick the ~300 ms discharge now; `finish_init` on the UI thread tops it up, so

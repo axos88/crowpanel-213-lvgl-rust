@@ -11,8 +11,8 @@
 //! `[line][bit]` with no axis flips (framebuffer polarity is bit 1 = white, which
 //! the LUTs are tuned to match).
 
-use super::indev;
 use super::Panel;
+use super::indev;
 use crate::config::{CLEAN_PASSES, EPD_H, EPD_STRIDE, PANEL_HEIGHT as H, PANEL_WIDTH as W};
 use core::ffi::c_void;
 use core::ptr;
@@ -27,7 +27,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 /// LVGL render buffer: full-screen packed I1 + 8-byte palette + slack, so LVGL
 /// renders the whole screen in a single flush.
-const LV_BUF_SIZE: usize = ((W as usize + 7) / 8) * (H as usize) + 8 + 256;
+const LV_BUF_SIZE: usize = (W as usize).div_ceil(8) * (H as usize) + 8 + 256;
 
 /// 4-byte-aligned byte buffer. LVGL requires its draw buffer aligned to
 /// `LV_DRAW_BUF_ALIGN` (4); a plain `[u8; N]` (align 1) can land on an unaligned
@@ -59,30 +59,31 @@ pub fn set_fast(fast: bool) {
 /// # Safety
 /// Call exactly once, after `lv_init()`, before building the widgets.
 pub unsafe fn init(epd: *mut Panel) -> *mut lv_display_t {
-    let disp = lv_display_create(W, H);
-    lv_display_set_user_data(disp, epd as *mut c_void);
-    lv_display_set_color_format(disp, lv_color_format_t_LV_COLOR_FORMAT_I1);
-    lv_display_set_flush_cb(disp, Some(flush_cb));
-    lv_display_set_buffers(
-        disp,
-        ptr::addr_of_mut!(LV_BUF).cast::<c_void>(),
-        ptr::null_mut(),
-        LV_BUF_SIZE as u32,
-        lv_display_render_mode_t_LV_DISPLAY_RENDER_MODE_PARTIAL,
-    );
+    unsafe {
+        let disp = lv_display_create(W, H);
+        lv_display_set_user_data(disp, epd as *mut c_void);
+        lv_display_set_color_format(disp, lv_color_format_t_LV_COLOR_FORMAT_I1);
+        lv_display_set_flush_cb(disp, Some(flush_cb));
+        lv_display_set_buffers(
+            disp,
+            ptr::addr_of_mut!(LV_BUF).cast::<c_void>(),
+            ptr::null_mut(),
+            LV_BUF_SIZE as u32,
+            lv_display_render_mode_t_LV_DISPLAY_RENDER_MODE_PARTIAL,
+        );
 
-    // Button indev for the on-board buttons (drives the checkboxes via clicks).
-    indev::create(disp);
-    disp
+        // Button indev for the on-board buttons (drives the checkboxes via clicks).
+        indev::create(disp);
+        disp
+    }
 }
 
 /// Set one packed pixel in FB from an LVGL `(x, y)`, transposing to panel RAM:
-/// LVGL x selects the panel line, LVGL y the byte/bit within it. (No axis flips
-/// — the earlier H-1-y / W-1-x pair was a 180° rotation for panel orientation.)
+/// LVGL x selects the panel line, LVGL y the byte/bit within it (no axis flips).
 /// Framebuffer polarity is bit 1 = white (LUTs tuned to match).
 #[inline]
 fn set_pixel(x: i32, y: i32, lvgl_white: bool) {
-    if x < 0 || x >= W || y < 0 || y >= H {
+    if !(0..W).contains(&x) || !(0..H).contains(&y) {
         return;
     }
     let line = x as usize; // panel RAM line
@@ -100,31 +101,33 @@ fn set_pixel(x: i32, y: i32, lvgl_white: bool) {
 /// LVGL I1 flush: unpack the rendered area into FB, and on the last flush of the
 /// frame push the whole FB to the panel.
 unsafe extern "C" fn flush_cb(disp: *mut lv_display_t, area: *const lv_area_t, px_map: *mut u8) {
-    let a = &*area;
-    let aw = (a.x2 - a.x1 + 1) as usize;
-    // I1: skip the 8-byte palette; LVGL packs rows MSB-first. Use LVGL's own
-    // stride (a wrong stride shifts each row and leaves diagonal artifacts).
-    let src_stride =
-        lv_draw_buf_width_to_stride(aw as u32, lv_color_format_t_LV_COLOR_FORMAT_I1) as usize;
-    let data = px_map.add(8);
-    for row in 0..=(a.y2 - a.y1) as usize {
-        let rowp = data.add(row * src_stride);
-        for col in 0..aw {
-            let x = a.x1 + col as i32;
-            let y = a.y1 + row as i32;
-            let white = (*rowp.add(col >> 3) >> (7 - (col & 7))) & 1 != 0;
-            set_pixel(x, y, white);
+    unsafe {
+        let a = &*area;
+        let aw = (a.x2 - a.x1 + 1) as usize;
+        // I1: skip the 8-byte palette; LVGL packs rows MSB-first. Use LVGL's own
+        // stride (a wrong stride shifts each row and leaves diagonal artifacts).
+        let src_stride =
+            lv_draw_buf_width_to_stride(aw as u32, lv_color_format_t_LV_COLOR_FORMAT_I1) as usize;
+        let data = px_map.add(8);
+        for row in 0..=(a.y2 - a.y1) as usize {
+            let rowp = data.add(row * src_stride);
+            for col in 0..aw {
+                let x = a.x1 + col as i32;
+                let y = a.y1 + row as i32;
+                let white = (*rowp.add(col >> 3) >> (7 - (col & 7))) & 1 != 0;
+                set_pixel(x, y, white);
+            }
         }
-    }
 
-    if lv_display_flush_is_last(disp) {
-        let epd = lv_display_get_user_data(disp) as *mut Panel;
-        let fb = &*ptr::addr_of!(FB); // &[[u8; EPD_STRIDE]; EPD_H]
-        if USE_FAST.load(Ordering::Relaxed) {
-            (*epd).display_clean(fb, CLEAN_PASSES); // flash-free differential (2 passes)
-        } else {
-            (*epd).display_full(fb); // full GC clean (one-time baseline; flashes)
+        if lv_display_flush_is_last(disp) {
+            let epd = lv_display_get_user_data(disp) as *mut Panel;
+            let fb = &*ptr::addr_of!(FB); // &[[u8; EPD_STRIDE]; EPD_H]
+            if USE_FAST.load(Ordering::Relaxed) {
+                (*epd).display_clean(fb, CLEAN_PASSES); // flash-free differential (2 passes)
+            } else {
+                (*epd).display_full(fb); // full GC clean (one-time baseline; flashes)
+            }
         }
+        lv_display_flush_ready(disp);
     }
-    lv_display_flush_ready(disp);
 }

@@ -55,7 +55,9 @@ impl View {
 
 /// Replace a label's text (LVGL copies the string internally).
 unsafe fn set_label(obj: *mut lv_obj_t, s: &str) {
-    if let Ok(c) = std::ffi::CString::new(s) {
-        lv_label_set_text(obj, c.as_ptr());
+    unsafe {
+        if let Ok(c) = std::ffi::CString::new(s) {
+            lv_label_set_text(obj, c.as_ptr());
+        }
     }
 }

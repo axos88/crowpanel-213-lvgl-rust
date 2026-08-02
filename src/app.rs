@@ -7,8 +7,8 @@
 use crate::config::POLL_MS;
 use crate::model::Model;
 use esp_idf_svc::hal::delay::FreeRtos;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 /// Run the producer loop forever: sweep the gauge value into the [`Model`].

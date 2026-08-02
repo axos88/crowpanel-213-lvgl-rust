@@ -11,10 +11,11 @@
 pub mod waveform;
 
 use crate::config::{BUSY_TIMEOUT_MS, DISCHARGE_MS, SPI_HZ};
+use crate::task_handle::AtomicTaskHandle;
 use anyhow::Result;
 use core::ffi::c_void;
 use core::num::NonZeroU32;
-use esp_idf_svc::hal::delay::{Ets, TickType, NON_BLOCK};
+use esp_idf_svc::hal::delay::{Ets, NON_BLOCK, TickType};
 use esp_idf_svc::hal::gpio::{AnyInputPin, AnyOutputPin, Input, Output, PinDriver};
 use esp_idf_svc::hal::peripheral::Peripheral;
 use esp_idf_svc::hal::spi::config::{Config as SpiConfig, DriverConfig};
@@ -22,10 +23,9 @@ use esp_idf_svc::hal::spi::{Dma, SpiAnyPins, SpiDeviceDriver, SpiDriver};
 use esp_idf_svc::hal::task;
 use esp_idf_svc::hal::units::Hertz;
 use esp_idf_svc::sys::{
-    esp, gpio_install_isr_service, gpio_int_type_t_GPIO_INTR_POSEDGE, gpio_intr_enable,
-    gpio_isr_handler_add, gpio_num_t, gpio_set_intr_type, ESP_ERR_INVALID_STATE,
+    ESP_ERR_INVALID_STATE, esp, gpio_install_isr_service, gpio_int_type_t_GPIO_INTR_POSEDGE,
+    gpio_intr_enable, gpio_isr_handler_add, gpio_num_t, gpio_set_intr_type,
 };
-use crate::task_handle::AtomicTaskHandle;
 use log::warn;
 use std::time::{Duration, Instant};
 
@@ -43,8 +43,10 @@ static REFRESH_WAITER: AtomicTaskHandle = AtomicTaskHandle::none();
 /// # Safety
 /// Registered by `Epd::new`; runs in ISR context.
 unsafe extern "C" fn busy_isr(_arg: *mut c_void) {
-    if let Some(task) = REFRESH_WAITER.take() {
-        task::notify_and_yield(task, NonZeroU32::MIN);
+    unsafe {
+        if let Some(task) = REFRESH_WAITER.take() {
+            task::notify_and_yield(task, NonZeroU32::MIN);
+        }
     }
 }
 
@@ -85,7 +87,7 @@ pub struct Epd<'d, const W: usize, const H: usize, const STRIDE: usize> {
 
 impl<'d, const W: usize, const H: usize, const STRIDE: usize> Epd<'d, W, H, STRIDE> {
     /// Compile-time check that the stride matches the packed width (`ceil(W/8)`).
-    const STRIDE_MATCHES_W: () = assert!(STRIDE == (W + 7) / 8, "STRIDE must equal ceil(W / 8)");
+    const STRIDE_MATCHES_W: () = assert!(STRIDE == W.div_ceil(8), "STRIDE must equal ceil(W / 8)");
 
     /// JD79661 power-on init sequence: (register, data). The 0x61 resolution
     /// register is computed from the geometry: gates = the padded packed width
@@ -101,7 +103,10 @@ impl<'d, const W: usize, const H: usize, const STRIDE: usize> Epd<'d, W, H, STRI
         (0x82, &[0x07]),
         (0xE3, &[0x88]),
         (0x41, &[0x00]),
-        (0x61, &[(STRIDE * 8) as u8, (H >> 8) as u8, (H & 0xFF) as u8]),
+        (
+            0x61,
+            &[(STRIDE * 8) as u8, (H >> 8) as u8, (H & 0xFF) as u8],
+        ),
         (0x65, &[0x00, 0x00, 0x00]),
         (0x50, &[0xB7]),
     ];
@@ -117,7 +122,8 @@ impl<'d, const W: usize, const H: usize, const STRIDE: usize> Epd<'d, W, H, STRI
         cs: AnyOutputPin,
         busy: AnyInputPin,
     ) -> Result<Self> {
-        let () = Self::STRIDE_MATCHES_W; // force the compile-time size check
+        // Force the compile-time stride check.
+        let () = Self::STRIDE_MATCHES_W;
         // No hardware CS (spics=-1): we drive CS by hand so it stays asserted
         // across a command byte and its data, like the vendor.
         let driver = SpiDriver::new(
@@ -139,7 +145,7 @@ impl<'d, const W: usize, const H: usize, const STRIDE: usize> Epd<'d, W, H, STRI
         let busy = PinDriver::input(busy)?;
         match unsafe { gpio_install_isr_service(0) } {
             0 => {}
-            e if e == ESP_ERR_INVALID_STATE as i32 => {}
+            e if e == ESP_ERR_INVALID_STATE => {}
             e => esp!(e)?,
         }
         let num = busy.pin() as gpio_num_t;
@@ -149,7 +155,11 @@ impl<'d, const W: usize, const H: usize, const STRIDE: usize> Epd<'d, W, H, STRI
         // SAFETY: raw one-time interrupt setup; `busy_isr` only touches an atomic.
         unsafe {
             esp!(gpio_set_intr_type(num, gpio_int_type_t_GPIO_INTR_POSEDGE))?;
-            esp!(gpio_isr_handler_add(num, Some(busy_isr), core::ptr::null_mut()))?;
+            esp!(gpio_isr_handler_add(
+                num,
+                Some(busy_isr),
+                core::ptr::null_mut()
+            ))?;
             esp!(gpio_intr_enable(num))?;
         }
 
@@ -328,7 +338,7 @@ impl<'d, const W: usize, const H: usize, const STRIDE: usize> Epd<'d, W, H, STRI
     /// BUSY low, so the only edge we can observe is this refresh finishing.
     fn refresh_once(&mut self) -> bool {
         // Point the ISR at whoever is refreshing now (may not be the builder task).
-        REFRESH_WAITER.store(task::current().unwrap_or(core::ptr::null_mut()));
+        REFRESH_WAITER.store(task::current().expect("refresh runs on a task"));
         let _ = task::wait_notification(NON_BLOCK); // drop any stale notification
         self.cmd(REFRESH.0, &[REFRESH.1]);
         let timeout = TickType::from(Duration::from_millis(BUSY_TIMEOUT_MS as u64)).0;

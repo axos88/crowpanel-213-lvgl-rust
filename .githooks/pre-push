@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Pre-push gate: formatting, linting, and a compile check.
+# Enable with:  git config core.hooksPath .githooks
+# Skip with:    SKIP_PRE_PUSH=1 git push   (or the usual `git push --no-verify`)
+set -euo pipefail
+
+if [ -n "${SKIP_PRE_PUSH:-}" ]; then
+    echo "pre-push: skipped (SKIP_PRE_PUSH set)"
+    exit 0
+fi
+
+# On any failure, tell the user how to push anyway.
+on_fail() {
+    echo >&2
+    echo "pre-push failed. To push anyway, skip the checks with:" >&2
+    echo "    SKIP_PRE_PUSH=1 git push" >&2
+    echo "  or: git push --no-verify" >&2
+}
+trap on_fail ERR
+
+# clippy/check need the esp toolchain env (LIBCLANG_PATH, Xtensa GCC on PATH).
+if [ -f "$HOME/export-esp.sh" ]; then
+    # shellcheck disable=SC1091
+    . "$HOME/export-esp.sh"
+fi
+
+echo "pre-push: cargo fmt --check"
+cargo fmt --all -- --check
+
+echo "pre-push: cargo clippy"
+cargo clippy --all-targets -- -D warnings
+
+echo "pre-push: cargo check"
+cargo check
+
+echo "pre-push: OK"

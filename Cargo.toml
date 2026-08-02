@@ -2,9 +2,9 @@
 name = "esp-rs-app"
 version = "0.1.0"
 authors = ["Akos Vandra-Meyer <axos88@gmail.com>"]
-edition = "2021"
+edition = "2024"
 resolver = "2"
-rust-version = "1.77"
+rust-version = "1.85"
 
 [[bin]]
 name = "esp-rs-app"

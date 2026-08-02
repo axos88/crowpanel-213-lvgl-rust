@@ -3,9 +3,9 @@
 //! [`super::init`] spawns; the LVGL↔panel bridge itself lives in
 //! [`display`](super::display), which this module only pumps.
 
+use super::View;
 use super::display;
 use super::rate_meter::RateMeter;
-use super::View;
 use crate::config::RATE_WINDOW;
 use crate::model::Model;
 use esp_idf_svc::sys::lvgl::{lv_tick_inc, lv_timer_handler};

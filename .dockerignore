@@ -1,0 +1,12 @@
+# Keep the build context small and the image build reproducible/clean.
+target/
+.git/
+.github/
+# src/secrets.rs is intentionally NOT excluded: a local build uses your real
+# credentials if present, else the Dockerfile falls back to the example.
+# Docs / host scripts / editor cruft — not needed inside the build.
+*.md
+*.sh
+.gitignore
+Dockerfile
+.dockerignore

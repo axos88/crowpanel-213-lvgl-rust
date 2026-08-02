@@ -34,11 +34,13 @@ static mut POINTS: [lv_point_t; ButtonId::COUNT] = [lv_point_t { x: 0, y: 0 }; B
 /// # Safety
 /// Call once, on the LVGL thread, after the display is registered.
 pub unsafe fn create(disp: *mut lv_display_t) {
-    let indev = lv_indev_create();
-    lv_indev_set_type(indev, lv_indev_type_t_LV_INDEV_TYPE_BUTTON);
-    lv_indev_set_read_cb(indev, Some(read_cb));
-    lv_indev_set_display(indev, disp);
-    INDEV = indev;
+    unsafe {
+        let indev = lv_indev_create();
+        lv_indev_set_type(indev, lv_indev_type_t_LV_INDEV_TYPE_BUTTON);
+        lv_indev_set_read_cb(indev, Some(read_cb));
+        lv_indev_set_display(indev, disp);
+        INDEV = indev;
+    }
 }
 
 /// Record where `id`'s button clicks (the center of its checkbox). Call once per
@@ -47,7 +49,9 @@ pub unsafe fn create(disp: *mut lv_display_t) {
 /// # Safety
 /// Call on the LVGL thread, after [`create`], before [`commit`].
 pub unsafe fn set_point(id: ButtonId, point: lv_point_t) {
-    POINTS[id as usize] = point;
+    unsafe {
+        POINTS[id as usize] = point;
+    }
 }
 
 /// Attach the recorded points to the indev, so a press clicks its button's point.
@@ -55,27 +59,31 @@ pub unsafe fn set_point(id: ButtonId, point: lv_point_t) {
 /// # Safety
 /// Call once, on the LVGL thread, after all [`set_point`]s.
 pub unsafe fn commit() {
-    lv_indev_set_button_points(INDEV, ptr::addr_of!(POINTS).cast());
+    unsafe {
+        lv_indev_set_button_points(INDEV, ptr::addr_of!(POINTS).cast());
+    }
 }
 
 /// Read callback: turn one queued press into a press then release (a click) at that
 /// button's point. The press sets `continue_reading` so LVGL immediately reads
 /// again and gets the release, completing the click within one poll.
 unsafe extern "C" fn read_cb(_indev: *mut lv_indev_t, data: *mut lv_indev_data_t) {
-    /// Button whose release is still owed from the press reported last read
-    /// (`u32::MAX` = none).
-    static RELEASING: AtomicU32 = AtomicU32::new(u32::MAX);
-    let data = &mut *data;
-    let owed = RELEASING.swap(u32::MAX, Ordering::Relaxed);
-    if owed != u32::MAX {
-        data.btn_id = owed;
-        data.state = lv_indev_state_t_LV_INDEV_STATE_RELEASED;
-    } else if let Some(id) = input::next_press() {
-        data.btn_id = id as u32;
-        data.state = lv_indev_state_t_LV_INDEV_STATE_PRESSED;
-        RELEASING.store(id as u32, Ordering::Relaxed);
-        data.continue_reading = true; // read again now for the release
-    } else {
-        data.state = lv_indev_state_t_LV_INDEV_STATE_RELEASED;
+    unsafe {
+        /// Button whose release is still owed from the press reported last read
+        /// (`u32::MAX` = none).
+        static RELEASING: AtomicU32 = AtomicU32::new(u32::MAX);
+        let data = &mut *data;
+        let owed = RELEASING.swap(u32::MAX, Ordering::Relaxed);
+        if owed != u32::MAX {
+            data.btn_id = owed;
+            data.state = lv_indev_state_t_LV_INDEV_STATE_RELEASED;
+        } else if let Some(id) = input::next_press() {
+            data.btn_id = id as u32;
+            data.state = lv_indev_state_t_LV_INDEV_STATE_PRESSED;
+            RELEASING.store(id as u32, Ordering::Relaxed);
+            data.continue_reading = true; // read again now for the release
+        } else {
+            data.state = lv_indev_state_t_LV_INDEV_STATE_RELEASED;
+        }
     }
 }

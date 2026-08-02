@@ -17,8 +17,9 @@ use anyhow::Result;
 use core::ffi::c_void;
 use esp_idf_svc::hal::gpio::{AnyIOPin, IOPin, Input, PinDriver, Pull};
 use esp_idf_svc::sys::{
-    esp, gpio_get_level, gpio_install_isr_service, gpio_int_type_t_GPIO_INTR_ANYEDGE,
-    gpio_intr_enable, gpio_isr_handler_add, gpio_num_t, gpio_set_intr_type, ESP_ERR_INVALID_STATE,
+    ESP_ERR_INVALID_STATE, esp, gpio_get_level, gpio_install_isr_service,
+    gpio_int_type_t_GPIO_INTR_ANYEDGE, gpio_intr_enable, gpio_isr_handler_add, gpio_num_t,
+    gpio_set_intr_type,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -55,8 +56,7 @@ impl ButtonId {
 /// One "pressed since last read" flag per button, keyed by `ButtonId`. Set by the
 /// button's ISR, cleared when the indev reads it. Repeated presses between reads
 /// collapse to one — that's all a click-to-toggle needs.
-static PRESSED: [AtomicBool; ButtonId::COUNT] =
-    [const { AtomicBool::new(false) }; ButtonId::COUNT];
+static PRESSED: [AtomicBool; ButtonId::COUNT] = [const { AtomicBool::new(false) }; ButtonId::COUNT];
 
 /// Flag a press (ISR side).
 fn mark_pressed(id: ButtonId) {
@@ -79,14 +79,14 @@ struct Button {
     id: ButtonId,
 }
 
-/// Configure one on-board button: pull-up + any-edge interrupt whose ISR appends a
-/// press event tagged with `id`. Order-free — each call names its own button, so
-/// there's no array position to keep in sync with the indev or the widgets.
+/// Configure one on-board button: pull-up + any-edge interrupt whose ISR flags a
+/// press tagged with `id`. Order-free — each call names its own button, so there's
+/// no array position to keep in sync with the indev or the widgets.
 pub fn button(id: ButtonId, pin: impl IOPin) -> Result<()> {
     // Install the shared GPIO ISR service once (ignore if already installed).
     match unsafe { gpio_install_isr_service(0) } {
         0 => {}
-        e if e == ESP_ERR_INVALID_STATE as i32 => {}
+        e if e == ESP_ERR_INVALID_STATE => {}
         e => esp!(e)?,
     }
 
@@ -98,7 +98,7 @@ pub fn button(id: ButtonId, pin: impl IOPin) -> Result<()> {
     // Raw interrupt setup — don't mix esp-idf-hal's interrupt methods with our own
     // ISR handler (that returns INVALID_STATE).
     // SAFETY: `isr` only reads `ctx` (immutable, `'static`) and a GPIO level, and
-    // pushes to the atomic queue.
+    // sets an atomic flag.
     unsafe {
         esp!(gpio_set_intr_type(num, gpio_int_type_t_GPIO_INTR_ANYEDGE))?;
         esp!(gpio_isr_handler_add(
@@ -113,8 +113,10 @@ pub fn button(id: ButtonId, pin: impl IOPin) -> Result<()> {
 
 /// GPIO ISR: on a press (active-low), flag this button.
 unsafe extern "C" fn isr(arg: *mut c_void) {
-    let btn = &*(arg as *const Button);
-    if gpio_get_level(btn.num) == 0 {
-        mark_pressed(btn.id);
+    unsafe {
+        let btn = &*(arg as *const Button);
+        if gpio_get_level(btn.num) == 0 {
+            mark_pressed(btn.id);
+        }
     }
 }

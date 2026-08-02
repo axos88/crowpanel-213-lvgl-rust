@@ -2,6 +2,9 @@
 /target
 /.embuild
 
+# Firmware ELF extracted by docker-build.sh
+/esp-rs-app
+
 # esp-idf generated sdkconfig (sdkconfig.defaults IS committed)
 /sdkconfig
 /sdkconfig.old

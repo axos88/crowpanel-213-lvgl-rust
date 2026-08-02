@@ -3,11 +3,11 @@
 use super::no_nagle;
 use crate::model::Model;
 use anyhow::Result;
-use esp_idf_svc::http::server::{fn_handler, EspHttpConnection, EspHttpServer, Request};
 use esp_idf_svc::http::Method;
+use esp_idf_svc::http::server::{EspHttpConnection, EspHttpServer, Request, fn_handler};
 use esp_idf_svc::io::{EspIOError, Write};
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 /// Install the `/counter` route, wrapping its handler in the [`no_nagle`]
 /// middleware.
