@@ -6,16 +6,18 @@
 use super::View;
 use super::display;
 use super::rate_meter::RateMeter;
-use crate::config::RATE_WINDOW;
+use crate::config::{POLL_MS, RATE_WINDOW};
 use crate::model::Model;
+use esp_idf_svc::hal::delay::FreeRtos;
 use esp_idf_svc::sys::lvgl::{lv_tick_inc, lv_timer_handler};
 use std::sync::Arc;
 use std::time::Instant;
 
-/// The UI loop: draw the latest [`Model`] into the widgets and refresh the panel
-/// as fast as it can go. There's no frame cap — `lv_timer_handler` runs the flush,
-/// which blocks on the panel refresh (hundreds of ms), and that's the sole pace of
-/// the loop; the producer tasks stay responsive on their own threads.
+/// The UI loop: draw the latest [`Model`] into the widgets and refresh the panel.
+/// When something changed, `lv_timer_handler` runs the flush, which blocks on the
+/// panel refresh (hundreds of ms) — that paces the loop. When nothing changed there
+/// is no flush, so we idle briefly instead of busy-spinning. The producer tasks
+/// stay responsive on their own threads.
 pub fn ui_loop(view: View, model: Arc<Model>) -> ! {
     let mut rate = RateMeter::new(RATE_WINDOW);
 
@@ -25,6 +27,7 @@ pub fn ui_loop(view: View, model: Arc<Model>) -> ! {
     display::set_fast(false);
     unsafe { lv_timer_handler() };
     display::set_fast(true);
+    display::take_refreshes(); // discard the baseline's tally; count DU frames only
 
     let mut last = Instant::now();
     loop {
@@ -34,11 +37,21 @@ pub fn ui_loop(view: View, model: Arc<Model>) -> ! {
 
         view.update(&model, rate.per_minute(now));
         // Advance LVGL by the actual elapsed, then run its handler (the flush
-        // refreshes the panel and blocks until it finishes).
+        // refreshes the panel and blocks until it finishes, if there's anything new).
         unsafe {
             lv_tick_inc(elapsed);
             lv_timer_handler();
         }
-        rate.record(Instant::now());
+        // Count each panel refresh that happened this iteration; when nothing was
+        // drawn, idle instead of spinning (which would also over-count).
+        let refreshes = display::take_refreshes();
+        if refreshes == 0 {
+            FreeRtos::delay_ms(POLL_MS);
+        } else {
+            let t = Instant::now();
+            for _ in 0..refreshes {
+                rate.record(t);
+            }
+        }
     }
 }

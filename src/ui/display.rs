@@ -23,7 +23,7 @@ use esp_idf_svc::sys::lvgl::{
     lv_display_set_color_format, lv_display_set_flush_cb, lv_display_set_user_data, lv_display_t,
     lv_draw_buf_width_to_stride,
 };
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 /// LVGL render buffer: full-screen packed I1 + 8-byte palette + slack, so LVGL
 /// renders the whole screen in a single flush.
@@ -46,9 +46,19 @@ static mut LV_BUF: Aligned<LV_BUF_SIZE> = Aligned([0; LV_BUF_SIZE]);
 /// Set by [`set_fast`] (render thread), read by [`flush_cb`].
 static USE_FAST: AtomicBool = AtomicBool::new(false);
 
+/// Panel pushes since the render loop last drained it: incremented by [`flush_cb`],
+/// drained by [`take_refreshes`]. A count (not a flag) so two frames pushed before
+/// the loop looks are both tallied, not collapsed into one.
+static REFRESHES: AtomicU8 = AtomicU8::new(0);
+
 /// Choose the waveform for subsequent panel pushes: fast DU vs. full GC.
 pub fn set_fast(fast: bool) {
     USE_FAST.store(fast, Ordering::Relaxed);
+}
+
+/// Number of panel refreshes since the last call (resets the counter).
+pub fn take_refreshes() -> u8 {
+    REFRESHES.swap(0, Ordering::Relaxed)
 }
 
 /// Register the I1 monochrome display, wire the flush callback, and create the
@@ -127,6 +137,7 @@ unsafe extern "C" fn flush_cb(disp: *mut lv_display_t, area: *const lv_area_t, p
             } else {
                 (*epd).display_full(fb); // full GC clean (one-time baseline; flashes)
             }
+            REFRESHES.fetch_add(1, Ordering::Relaxed); // tally the refresh
         }
         lv_display_flush_ready(disp);
     }

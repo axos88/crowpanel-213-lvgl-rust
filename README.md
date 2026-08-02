@@ -1,5 +1,7 @@
 # Rust + ESP-IDF + LVGL on the CrowPanel 2.13" e-paper
 
+![The firmware running on the CrowPanel 2.13" e-paper](banner.jpg)
+
 A complete, working **getting-started project** for driving the Elecrow
 **CrowPanel ESP32-S3 2.13" e-paper** display in **Rust**, using **ESP-IDF**
 (`esp-idf-svc`) and **LVGL 9**. Build it, flash it, and use it as a base for your
@@ -15,6 +17,9 @@ fit together:
   display comes up immediately while the network connects;
 - a tuned differential (DU) e-paper waveform for flash-free, ~fast updates.
 
+**▶ [Watch the demo](https://www.youtube.com/shorts/GW3nvlx7MhY)** — the gauge
+sweeping and buttons toggling their checkboxes, live on the panel.
+
 ## The hardware
 
 Elecrow **CrowPanel ESP32-S3 2.13" e-paper** (JD79661 controller, 122×250,
@@ -22,7 +27,7 @@ black/white, SPI). Where to buy:
 
 - [Amazon](https://www.amazon.com/ELECROW-CrowPanel-Compatible-Resolution-Interface/dp/B0FX4PZZMQ)
 - [AliExpress](https://www.aliexpress.com/i/1005007963649260.html)
-- [eBay (search)](https://www.ebay.com/sch/i.html?_nkw=CrowPanel+ESP32+2.13+e-paper)
+- [eBay](https://www.ebay.com/itm/127802803389)
 - [Elecrow (official)](https://www.elecrow.com/crowpanel-esp32-2-13-e-paper-hmi-display-with-122-250-resolution-black-white-color-driven-by-spi-interface.html)
 
 Board docs: [Elecrow wiki](https://www.elecrow.com/wiki/CrowPanel_ESP32_E-Paper_HMI_2.13-inch_Display.html).
